@@ -1,5 +1,6 @@
 import json
 import os
+import uuid
 
 from http.server import BaseHTTPRequestHandler
 
@@ -93,7 +94,23 @@ def crear_preferencia(data):
     # =====================================
 
     comprador = data.get("comprador", {})
+
+    nombre = comprador.get("nombre", "")
+    apellido = comprador.get("apellido", "")
     email = comprador.get("email", "")
+    telefono = comprador.get("telefono", "")
+    direccion = comprador.get("direccion", "")
+    localidad = comprador.get("localidad", "")
+    provincia = comprador.get("provincia", "")
+    codigo_postal = comprador.get("codigoPostal", "")
+
+    # =====================================
+    # ID ÚNICO DEL PEDIDO
+    # =====================================
+
+    pedido_id = "GAREZ-{}".format(
+        uuid.uuid4().hex[:12].upper()
+    )
 
     # =====================================
     # PREFERENCIA
@@ -106,7 +123,25 @@ def crear_preferencia(data):
         "items": items,
 
         "payer": {
-            "email": email
+            "name": nombre,
+            "surname": apellido,
+            "email": email,
+            "phone": {
+                "number": telefono
+            },
+            "address": {
+                "street_name": direccion,
+                "zip_code": codigo_postal
+            }
+        },
+
+        "shipments": {
+            "receiver_address": {
+                "street_name": direccion,
+                "city_name": localidad,
+                "state_name": provincia,
+                "zip_code": codigo_postal
+            }
         },
 
         "back_urls": {
@@ -117,7 +152,7 @@ def crear_preferencia(data):
 
         "auto_return": "approved",
 
-        "external_reference": "GAREZ-PEDIDO",
+        "external_reference": pedido_id,
 
         "statement_descriptor": "GAREZ"
     }
@@ -136,7 +171,8 @@ def crear_preferencia(data):
         }
 
     return 200, {
-        "init_point": init_point
+        "init_point": init_point,
+        "pedido_id": pedido_id
     }
 
 
@@ -151,9 +187,16 @@ class handler(BaseHTTPRequestHandler):
         payload = json.dumps(cuerpo).encode("utf-8")
 
         self.send_response(status)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(payload)))
+        self.send_header(
+            "Content-Type",
+            "application/json"
+        )
+        self.send_header(
+            "Content-Length",
+            str(len(payload))
+        )
         self.end_headers()
+
         self.wfile.write(payload)
 
     def do_POST(self):
@@ -164,15 +207,26 @@ class handler(BaseHTTPRequestHandler):
                 self.headers.get("Content-Length") or 0
             )
 
-            crudo = self.rfile.read(largo) if largo else b""
+            crudo = (
+                self.rfile.read(largo)
+                if largo
+                else b""
+            )
 
-            data = json.loads(crudo) if crudo else {}
+            data = (
+                json.loads(crudo)
+                if crudo
+                else {}
+            )
 
         except Exception:
 
-            self._responder(400, {
-                "error": "JSON inválido"
-            })
+            self._responder(
+                400,
+                {
+                    "error": "JSON inválido"
+                }
+            )
 
             return
 
@@ -180,18 +234,32 @@ class handler(BaseHTTPRequestHandler):
 
             status, cuerpo = crear_preferencia(data)
 
-            self._responder(status, cuerpo)
+            self._responder(
+                status,
+                cuerpo
+            )
 
         except Exception as error:
 
-            print("Error creando preferencia:", error)
+            print(
+                "Error creando preferencia:",
+                error
+            )
 
-            self._responder(500, {
-                "error": "Error interno al crear el pago."
-            })
+            self._responder(
+                500,
+                {
+                    "error":
+                        "Error interno al crear el pago."
+                }
+            )
 
     def do_GET(self):
 
-        self._responder(405, {
-            "error": "Método no permitido"
-        })
+        self._responder(
+            405,
+            {
+                "error":
+                    "Método no permitido"
+            }
+        )
