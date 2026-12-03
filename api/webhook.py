@@ -1,3 +1,4 @@
+
 import hashlib
 import hmac
 import json
@@ -26,19 +27,9 @@ def responder(handler, status, cuerpo):
     payload = json.dumps(cuerpo).encode("utf-8")
 
     handler.send_response(status)
-
-    handler.send_header(
-        "Content-Type",
-        "application/json"
-    )
-
-    handler.send_header(
-        "Content-Length",
-        str(len(payload))
-    )
-
+    handler.send_header("Content-Type", "application/json")
+    handler.send_header("Content-Length", str(len(payload)))
     handler.end_headers()
-
     handler.wfile.write(payload)
 
 
@@ -48,30 +39,17 @@ def responder(handler, status, cuerpo):
 
 def validar_firma(handler, data_id):
 
-    secret = os.environ.get(
-        "MP_WEBHOOK_SECRET"
-    )
+    secret = os.environ.get("MP_WEBHOOK_SECRET")
 
     if not secret:
-        print(
-            "Falta MP_WEBHOOK_SECRET"
-        )
+        print("Falta MP_WEBHOOK_SECRET")
         return False
 
-    x_signature = (
-        handler.headers.get("x-signature")
-        or ""
-    )
-
-    x_request_id = (
-        handler.headers.get("x-request-id")
-        or ""
-    )
+    x_signature = handler.headers.get("x-signature") or ""
+    x_request_id = handler.headers.get("x-request-id") or ""
 
     if not x_signature:
-        print(
-            "Falta x-signature"
-        )
+        print("Falta x-signature")
         return False
 
     partes = {}
@@ -79,30 +57,17 @@ def validar_firma(handler, data_id):
     for parte in x_signature.split(","):
 
         if "=" in parte:
-
-            clave, valor = parte.split(
-                "=",
-                1
-            )
-
-            partes[clave.strip()] = (
-                valor.strip()
-            )
+            clave, valor = parte.split("=", 1)
+            partes[clave.strip()] = valor.strip()
 
     ts = partes.get("ts")
     v1 = partes.get("v1")
 
     if not ts or not v1:
-        print(
-            "x-signature incompleto"
-        )
+        print("x-signature incompleto")
         return False
 
-    manifest = (
-        "id:{};"
-        "request-id:{};"
-        "ts:{};"
-    ).format(
+    manifest = "id:{};request-id:{};ts:{};".format(
         str(data_id).lower(),
         x_request_id,
         ts
@@ -114,10 +79,7 @@ def validar_firma(handler, data_id):
         hashlib.sha256
     ).hexdigest()
 
-    return hmac.compare_digest(
-        firma,
-        v1
-    )
+    return hmac.compare_digest(firma, v1)
 
 
 # =========================================
@@ -126,69 +88,44 @@ def validar_firma(handler, data_id):
 
 def mp_get(path):
 
-    access_token = os.environ.get(
-        "MP_ACCESS_TOKEN"
-    )
+    access_token = os.environ.get("MP_ACCESS_TOKEN")
 
     if not access_token:
-        raise Exception(
-            "Falta MP_ACCESS_TOKEN"
-        )
+        raise Exception("Falta MP_ACCESS_TOKEN")
 
     request = urllib.request.Request(
         MP_API_URL + path,
         headers={
-            "Authorization":
-                "Bearer {}".format(
-                    access_token
-                ),
-            "Content-Type":
-                "application/json",
-            "User-Agent":
-                "GAREZ-Web/1.0"
+            "Authorization": "Bearer {}".format(access_token),
+            "Content-Type": "application/json",
+            "User-Agent": "GAREZ-Web/1.0"
         },
         method="GET"
     )
 
-    with urllib.request.urlopen(
-        request,
-        timeout=15
-    ) as response:
-
-        return json.loads(
-            response.read().decode(
-                "utf-8"
-            )
-        )
+    with urllib.request.urlopen(request, timeout=15) as response:
+        return json.loads(response.read().decode("utf-8"))
 
 
 # =========================================
 # BUSCAR PREFERENCIA
 # =========================================
 
-def buscar_preferencia(
-    external_reference
-):
+def buscar_preferencia(external_reference):
 
     query = urllib.parse.urlencode({
-        "external_reference":
-            external_reference
+        "external_reference": external_reference
     })
 
     respuesta = mp_get(
-        "/checkout/preferences/search?"
-        + query
+        "/checkout/preferences/search?" + query
     )
 
-    resultados = respuesta.get(
-        "results",
-        []
-    )
+    resultados = respuesta.get("results", [])
 
     if not resultados:
         raise Exception(
-            "No se encontró la preferencia "
-            "del pedido {}".format(
+            "No se encontró la preferencia del pedido {}".format(
                 external_reference
             )
         )
@@ -200,91 +137,43 @@ def buscar_preferencia(
 # ENVIAR EMAIL CON RESEND
 # =========================================
 
-def enviar_email(
-    payment,
-    preferencia
-):
+def enviar_email(payment, preferencia):
 
-    api_key = os.environ.get(
-        "RESEND_API_KEY"
-    )
+    api_key = os.environ.get("RESEND_API_KEY")
 
     if not api_key:
-        raise Exception(
-            "Falta RESEND_API_KEY"
-        )
+        raise Exception("Falta RESEND_API_KEY")
 
-    payment_id = payment.get(
-        "id"
-    )
+    owner_email = os.environ.get("GAREZ_OWNER_EMAIL")
 
-    pedido_id = payment.get(
-        "external_reference",
-        "GAREZ"
-    )
+    if not owner_email:
+        raise Exception("Falta GAREZ_OWNER_EMAIL")
 
-    payer = (
-        preferencia.get(
-            "payer",
-            {}
-        )
-        or {}
-    )
+    payment_id = payment.get("id")
+    pedido_id = payment.get("external_reference", "GAREZ")
 
-    shipments = (
-        preferencia.get(
-            "shipments",
-            {}
-        )
-        or {}
-    )
+    payer = preferencia.get("payer", {}) or {}
 
-    receiver = (
-        shipments.get(
-            "receiver_address",
-            {}
-        )
-        or {}
-    )
+    shipments = preferencia.get("shipments", {}) or {}
+    receiver = shipments.get("receiver_address", {}) or {}
 
-    items = preferencia.get(
-        "items",
-        []
-    )
+    items = preferencia.get("items", [])
 
     filas_productos = ""
-
     total_productos = 0
+    envio = 0
 
     for item in items:
 
-        nombre = item.get(
-            "title",
-            "Producto GAREZ"
-        )
+        nombre = item.get("title", "Producto GAREZ")
+        descripcion = item.get("description", "")
+        cantidad = int(item.get("quantity", 1))
+        precio = float(item.get("unit_price", 0))
+        subtotal = precio * cantidad
 
-        descripcion = item.get(
-            "description",
-            ""
-        )
-
-        cantidad = int(
-            item.get(
-                "quantity",
-                1
-            )
-        )
-
-        precio = float(
-            item.get(
-                "unit_price",
-                0
-            )
-        )
-
-        subtotal = (
-            precio * cantidad
-        )
+        if nombre == "Envío GAREZ":
+            envio = subtotal
+            continue
 
         total_productos += subtotal
 
@@ -295,11 +184,9 @@ def enviar_email(
                 <br>
                 <small>{}</small>
             </td>
-
             <td style="padding:8px;text-align:center;border-bottom:1px solid #ddd;">
                 {}
             </td>
-
             <td style="padding:8px;text-align:right;border-bottom:1px solid #ddd;">
                 ${:,.2f}
             </td>
@@ -311,112 +198,53 @@ def enviar_email(
             subtotal
         )
 
-    envio = 0
-
-    for item in items:
-
-        if item.get("title") == "Envío GAREZ":
-
-            envio = (
-                float(
-                    item.get(
-                        "unit_price",
-                        0
-                    )
-                )
-            )
-
-    total = total_productos
+    total = total_productos + envio
 
     nombre_completo = "{} {}".format(
         payer.get("name", ""),
         payer.get("surname", "")
     ).strip()
 
-    email_cliente = payer.get(
-        "email",
-        ""
-    )
+    email_cliente = payer.get("email", "")
 
     telefono = (
-        payer.get(
-            "phone",
-            {}
-        )
-        or {}
-    ).get(
-        "number",
-        ""
-    )
+        payer.get("phone", {}) or {}
+    ).get("number", "")
 
-    direccion = receiver.get(
-        "street_name",
-        ""
-    )
-
-    localidad = receiver.get(
-        "city_name",
-        ""
-    )
-
-    provincia = receiver.get(
-        "state_name",
-        ""
-    )
-
-    codigo_postal = receiver.get(
-        "zip_code",
-        ""
-    )
+    direccion = receiver.get("street_name", "")
+    localidad = receiver.get("city_name", "")
+    provincia = receiver.get("state_name", "")
+    codigo_postal = receiver.get("zip_code", "")
 
     html = """
     <div style="font-family:Arial,sans-serif;max-width:700px;margin:auto;">
 
         <h1>🖤 NUEVO PEDIDO GAREZ</h1>
 
-        <p>
-            <strong>Pedido:</strong> {}
-        </p>
-
-        <p>
-            <strong>Pago:</strong> APROBADO ✅
-        </p>
-
-        <p>
-            <strong>ID Mercado Pago:</strong> {}
-        </p>
+        <p><strong>Pedido:</strong> {}</p>
+        <p><strong>Pago:</strong> APROBADO ✅</p>
+        <p><strong>ID Mercado Pago:</strong> {}</p>
 
         <hr>
 
         <h2>Productos</h2>
 
         <table style="width:100%;border-collapse:collapse;">
-
             <thead>
                 <tr>
-                    <th style="text-align:left;padding:8px;">
-                        Producto
-                    </th>
-
-                    <th style="padding:8px;">
-                        Cantidad
-                    </th>
-
-                    <th style="text-align:right;padding:8px;">
-                        Subtotal
-                    </th>
+                    <th style="text-align:left;padding:8px;">Producto</th>
+                    <th style="padding:8px;">Cantidad</th>
+                    <th style="text-align:right;padding:8px;">Subtotal</th>
                 </tr>
             </thead>
 
             <tbody>
                 {}
             </tbody>
-
         </table>
 
         <p style="text-align:right;">
-            <strong>Envío:</strong>
-            ${:,.2f}
+            <strong>Envío:</strong> ${:,.2f}
         </p>
 
         <h2 style="text-align:right;">
@@ -427,33 +255,13 @@ def enviar_email(
 
         <h2>Datos del comprador</h2>
 
-        <p>
-            <strong>Nombre:</strong> {}
-        </p>
-
-        <p>
-            <strong>Email:</strong> {}
-        </p>
-
-        <p>
-            <strong>Teléfono:</strong> {}
-        </p>
-
-        <p>
-            <strong>Dirección:</strong> {}
-        </p>
-
-        <p>
-            <strong>Localidad:</strong> {}
-        </p>
-
-        <p>
-            <strong>Provincia:</strong> {}
-        </p>
-
-        <p>
-            <strong>Código postal:</strong> {}
-        </p>
+        <p><strong>Nombre:</strong> {}</p>
+        <p><strong>Email:</strong> {}</p>
+        <p><strong>Teléfono:</strong> {}</p>
+        <p><strong>Dirección:</strong> {}</p>
+        <p><strong>Localidad:</strong> {}</p>
+        <p><strong>Provincia:</strong> {}</p>
+        <p><strong>Código postal:</strong> {}</p>
 
     </div>
     """.format(
@@ -472,62 +280,30 @@ def enviar_email(
     )
 
     datos = {
-        "from":
-            "onboarding@resend.dev",
-
-        # CAMBIAR ESTO POR EL EMAIL DEL DUEÑO
-        "to": [
-            os.environ.get(
-                "GAREZ_OWNER_EMAIL"
-            )
-        ],
-
-        "subject":
-            "GAREZ - Pedido {} - PAGO APROBADO".format(
-                pedido_id
-            ),
-
-        "html":
-            html
+        "from": "GAREZ <pedidos@tiendagarez.com.ar>",
+        "to": [owner_email],
+        "subject": "GAREZ - Pedido {} - PAGO APROBADO".format(
+            pedido_id
+        ),
+        "html": html
     }
 
-    payload = json.dumps(
-        datos
-    ).encode("utf-8")
+    payload = json.dumps(datos).encode("utf-8")
 
     request = urllib.request.Request(
         RESEND_API_URL,
         data=payload,
         headers={
-            "Authorization":
-                "Bearer {}".format(
-                    api_key
-                ),
-
-            "Content-Type":
-                "application/json",
-
-            "User-Agent":
-                "GAREZ-Web/1.0",
-
-            "Idempotency-Key":
-                "garez-order-{}".format(
-                    payment_id
-                )
+            "Authorization": "Bearer {}".format(api_key),
+            "Content-Type": "application/json",
+            "User-Agent": "GAREZ-Web/1.0",
+            "Idempotency-Key": "garez-order-{}".format(payment_id)
         },
         method="POST"
     )
 
-    with urllib.request.urlopen(
-        request,
-        timeout=15
-    ) as response:
-
-        return json.loads(
-            response.read().decode(
-                "utf-8"
-            )
-        )
+    with urllib.request.urlopen(request, timeout=15) as response:
+        return json.loads(response.read().decode("utf-8"))
 
 
 # =========================================
@@ -540,35 +316,14 @@ class handler(BaseHTTPRequestHandler):
 
         try:
 
-            # -----------------------------
-            # LEER QUERY PARAMS
-            # -----------------------------
+            # LEER PARÁMETROS DE LA URL
 
-            url = urllib.parse.urlparse(
-                self.path
-            )
+            url = urllib.parse.urlparse(self.path)
+            params = urllib.parse.parse_qs(url.query)
 
-            params = urllib.parse.parse_qs(
-                url.query
-            )
-
-            data_id = (
-                params.get(
-                    "data.id",
-                    [None]
-                )[0]
-            )
-
-            # -----------------------------
             # LEER BODY
-            # -----------------------------
 
-            largo = int(
-                self.headers.get(
-                    "Content-Length"
-                )
-                or 0
-            )
+            largo = int(self.headers.get("Content-Length") or 0)
 
             cuerpo = (
                 self.rfile.read(largo)
@@ -576,20 +331,15 @@ class handler(BaseHTTPRequestHandler):
                 else b"{}"
             )
 
-            data = json.loads(
-                cuerpo.decode(
-                    "utf-8"
-                )
-            )
+            data = json.loads(cuerpo.decode("utf-8"))
 
-            # -----------------------------
-            # IGNORAR EVENTOS QUE NO SEAN
-            # PAYMENT
-            # -----------------------------
+            # IDENTIFICAR TIPO DE EVENTO
 
-            tipo = data.get(
-                "type",
-                ""
+            tipo = (
+                data.get("type")
+                or params.get("type", [""])[0]
+                or params.get("topic", [""])[0]
+                or ""
             )
 
             if tipo != "payment":
@@ -599,27 +349,24 @@ class handler(BaseHTTPRequestHandler):
                     200,
                     {
                         "ok": True,
-                        "mensaje":
-                            "Evento ignorado"
+                        "mensaje": "Evento ignorado"
                     }
                 )
 
                 return
 
-            # Si data.id no vino en query,
-            # intentamos obtenerlo del body.
+            # OBTENER ID DEL PAGO
+
+            data_id = (
+                params.get("data.id", [None])[0]
+                or params.get("id", [None])[0]
+            )
 
             if not data_id:
 
                 data_id = (
-                    data.get(
-                        "data",
-                        {}
-                    )
-                    or {}
-                ).get(
-                    "id"
-                )
+                    data.get("data", {}) or {}
+                ).get("id")
 
             if not data_id:
 
@@ -628,47 +375,34 @@ class handler(BaseHTTPRequestHandler):
                     400,
                     {
                         "ok": False,
-                        "error":
-                            "Falta data.id"
+                        "error": "Falta data.id"
                     }
                 )
 
                 return
 
-            # -----------------------------
             # VALIDAR FIRMA
-            # -----------------------------
 
-            if not validar_firma(
-                self,
-                data_id
-            ):
+            if not validar_firma(self, data_id):
 
                 responder(
                     self,
                     401,
                     {
                         "ok": False,
-                        "error":
-                            "Firma inválida"
+                        "error": "Firma inválida"
                     }
                 )
 
                 return
 
-            # -----------------------------
             # OBTENER PAGO
-            # -----------------------------
 
             payment = mp_get(
-                "/v1/payments/{}".format(
-                    data_id
-                )
+                "/v1/payments/{}".format(data_id)
             )
 
-            status = payment.get(
-                "status"
-            )
+            status = payment.get("status")
 
             print(
                 "Mercado Pago payment:",
@@ -676,9 +410,7 @@ class handler(BaseHTTPRequestHandler):
                 status
             )
 
-            # -----------------------------
-            # SOLO APROBADOS
-            # -----------------------------
+            # SOLO CONTINUAR SI ESTÁ APROBADO
 
             if status != "approved":
 
@@ -687,24 +419,16 @@ class handler(BaseHTTPRequestHandler):
                     200,
                     {
                         "ok": True,
-                        "mensaje":
-                            "Pago todavía no aprobado",
-                        "status":
-                            status
+                        "mensaje": "Pago todavía no aprobado",
+                        "status": status
                     }
                 )
 
                 return
 
-            # -----------------------------
-            # OBTENER ID DEL PEDIDO
-            # -----------------------------
+            # OBTENER REFERENCIA DEL PEDIDO
 
-            external_reference = (
-                payment.get(
-                    "external_reference"
-                )
-            )
+            external_reference = payment.get("external_reference")
 
             if not external_reference:
 
@@ -713,25 +437,22 @@ class handler(BaseHTTPRequestHandler):
                     500,
                     {
                         "ok": False,
-                        "error":
-                            "El pago no tiene "
-                            "external_reference"
+                        "error": "El pago no tiene external_reference"
                     }
                 )
 
                 return
-
-            # -----------------------------
+            
             # BUSCAR PREFERENCIA
-            # -----------------------------
+
 
             preferencia = buscar_preferencia(
                 external_reference
             )
 
-            # -----------------------------
+
             # ENVIAR EMAIL
-            # -----------------------------
+
 
             resultado_email = enviar_email(
                 payment,
@@ -748,25 +469,16 @@ class handler(BaseHTTPRequestHandler):
                 200,
                 {
                     "ok": True,
-                    "payment_id":
-                        data_id,
-                    "pedido":
-                        external_reference,
-                    "status":
-                        status,
-                    "email":
-                        resultado_email
+                    "payment_id": data_id,
+                    "pedido": external_reference,
+                    "status": status,
+                    "email": resultado_email
                 }
             )
 
         except urllib.error.HTTPError as error:
 
-            detalle = (
-                error.read()
-                .decode(
-                    "utf-8"
-                )
-            )
+            detalle = error.read().decode("utf-8")
 
             print(
                 "HTTP Error:",
@@ -779,12 +491,9 @@ class handler(BaseHTTPRequestHandler):
                 500,
                 {
                     "ok": False,
-                    "error":
-                        "Error HTTP",
-                    "status":
-                        error.code,
-                    "detalle":
-                        detalle
+                    "error": "Error HTTP",
+                    "status": error.code,
+                    "detalle": detalle
                 }
             )
 
@@ -800,8 +509,7 @@ class handler(BaseHTTPRequestHandler):
                 500,
                 {
                     "ok": False,
-                    "error":
-                        str(error)
+                    "error": str(error)
                 }
             )
 
@@ -812,7 +520,7 @@ class handler(BaseHTTPRequestHandler):
             405,
             {
                 "ok": False,
-                "error":
-                    "Método no permitido"
+                "error": "Método no permitido"
             }
         )
+        

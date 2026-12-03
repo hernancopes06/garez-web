@@ -1,3 +1,4 @@
+
 import json
 import os
 import urllib.request
@@ -10,6 +11,7 @@ class handler(BaseHTTPRequestHandler):
     def do_GET(self):
 
         api_key = os.environ.get("RESEND_API_KEY")
+        destinatario = os.environ.get("GAREZ_OWNER_EMAIL")
 
         if not api_key:
             self.responder(
@@ -21,9 +23,19 @@ class handler(BaseHTTPRequestHandler):
             )
             return
 
+        if not destinatario:
+            self.responder(
+                500,
+                {
+                    "ok": False,
+                    "error": "Falta GAREZ_OWNER_EMAIL"
+                }
+            )
+            return
+
         datos = {
-            "from": "onboarding@resend.dev",
-            "to": ["delivered@resend.dev"],
+            "from": "GAREZ <pedidos@tiendagarez.com.ar>",
+            "to": [destinatario],
             "subject": "Prueba de email GAREZ",
             "html": """
                 <h1>GAREZ</h1>
@@ -36,6 +48,11 @@ class handler(BaseHTTPRequestHandler):
                 <p>
                     Esta es una prueba del sistema
                     de notificaciones de pedidos.
+                </p>
+
+                <p>
+                    Dominio verificado:
+                    tiendagarez.com.ar
                 </p>
             """
         }
@@ -66,6 +83,7 @@ class handler(BaseHTTPRequestHandler):
                     200,
                     {
                         "ok": True,
+                        "destinatario": destinatario,
                         "resend": json.loads(respuesta)
                     }
                 )
